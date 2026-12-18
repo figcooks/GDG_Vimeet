@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Technical review · GDG ViMEET</title>
+<style>
+body{margin:0;background:#f7f9fc;color:#1b2430;font:16px/1.5 system-ui}
+header{background:white;border-bottom:1px solid #dde3ec;padding:16px 3vw;display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+h1{font-size:22px;margin:0 auto 0 0}
+select,button{font:inherit;padding:8px;border:1px solid #758296;border-radius:4px;color:inherit;background:white}
+button{cursor:pointer;color:#0b57d0}
+:focus-visible{outline:2px solid #0b57d0;outline-offset:3px}
+main{margin:16px auto;width:94vw;max-width:1920px}
+figure{margin:0}
+img{width:100%;display:block;background:white;border:1px solid #dde3ec}
+.mobile img{max-width:390px;margin:auto}
+figcaption{margin:12px 0;color:#526173}
+a{color:#0b57d0}
+</style>
+<header><h1>Technical review · v1.1.1</h1>
+<label>Screen <select id="screenChoice"><option value="head-overview">Head overview</option><option value="cohead-overview">Co-Head overview</option><option value="member-overview">Member overview</option><option value="projects">Projects</option><option value="project-detail">Project details</option><option value="tasks">Task management</option><option value="task-detail">Member assignment</option><option value="requests">Technical requests</option><option value="submission">Submitted work</option><option value="review">Chapter review</option><option value="revision">Revision feedback</option><option value="submit">Resubmit work</option><option value="feedback">Request changes</option><option value="knowledge">Knowledge base</option><option value="team">Team directory</option><option value="activity">Activity</option><option value="inbox">Notifications</option><option value="new-project">Create project</option><option value="edit-project">Edit project</option><option value="new-task">Create task</option><option value="new-request">Create request</option><option value="evaluate">Evaluate request</option><option value="new-resource">Create resource</option><option value="edit-resource">Edit resource</option><option value="empty">Empty task search</option></select></label>
+<label>Size <select id="device"><option value="desktop">1920 × 1080</option><option value="mobile">390 × 844</option></select></label>
+<label>Version <select id="version"><option value="final">After</option><option value="before">Before</option></select></label>
+<button id="previous">Previous</button><button id="next">Next</button></header>
+<main><figure><figcaption aria-live="polite"></figcaption><a><img alt=""></a></figure></main>
+<script>
+const [screenChoice,device,version]=document.querySelectorAll('select')
+function render(){
+ const title=screenChoice.selectedOptions[0].text+' · '+device.selectedOptions[0].text+' · '+version.selectedOptions[0].text
+ const src=[version.value,device.value,screenChoice.value+'.png'].join('/')
+ document.querySelector('figure').className=device.value
+ document.querySelector('figcaption').textContent=title+' · Select the image for its original size.'
+ document.querySelector('img').alt=title
+ document.querySelector('img').src=src
+ document.querySelector('a').href=src
+}
+document.querySelector('header').onchange=render
+for(const [i,b] of document.querySelectorAll('button').entries())b.onclick=()=>{
+ const count=screenChoice.length
+ screenChoice.selectedIndex=(screenChoice.selectedIndex+(i?1:-1)+count)%count
+ render()
+}
+render()
+</script></html>
