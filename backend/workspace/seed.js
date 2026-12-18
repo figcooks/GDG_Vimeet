@@ -7,11 +7,11 @@ const { options } = require('./validation');
 
 function seed(repo) {
   assertLocal();
-  return repo.transaction(() => {
-    if (repo.user('head')) return false;
+  return repo.transaction(async (repo) => {
+    if (await repo.user('head')) return false;
     const date = (n) => addDays(today(), n);
-    repo.addTenure('current', date(-120), date(245));
-    repo.addTenure('previous', date(-500), date(-121));
+    await repo.addTenure('current', date(-120), date(245));
+    await repo.addTenure('previous', date(-500), date(-121));
     const accounts = [
       ['head', 'Mira Vale', 'Head', 'Platform', 'Node.js, testing'],
       ['cohead', 'Kai River', 'Co-Head', 'Infrastructure', 'Cloud, SQL'],
@@ -22,14 +22,14 @@ function seed(repo) {
       ['outside', 'Other team fixture'],
     ];
     for (const [id, name, role = 'Member', specialization = '', skills = ''] of accounts) {
-      repo.addUser({
+      await repo.addUser({
         id,
         login: id,
         name,
         hash: bcrypt.hashSync('local-' + id + '-26', 10),
         active: id !== 'inactive',
       });
-      repo.addMembership({
+      await repo.addMembership({
         id: 'membership-' + id,
         userId: id,
         role,
@@ -38,7 +38,7 @@ function seed(repo) {
         profile: { specialization, skills, github: id === 'member' ? 'https://github.com/example' : '' },
       });
     }
-    const head = identity(repo, 'head');
+    const head = await identity(repo, 'head');
     const make = (kind, body) => execute(head, kind, null, null, body);
     const project = (title, objective, owner, due) =>
       make('project', {
@@ -51,20 +51,20 @@ function seed(repo) {
         documentation: 'https://example.org/brief',
         repository: 'https://github.com/example/workshop',
       });
-    const lab = project(
+    const lab = await project(
       'Cloud study jam',
       'Prepare a hands-on introduction to cloud services.',
       'cohead',
       8,
     );
-    const web = project(
+    const web = await project(
       'Chapter website',
       'Make the next event easier to find and register for.',
       'head',
       15,
     );
-    function task(title, project, owner, due, category, brief, criteria, stage) {
-      let row = make('task', {
+    async function task(title, project, owner, due, category, brief, criteria, stage) {
+      let row = await make('task', {
         title,
         projectId: project.id,
         owner,
@@ -76,9 +76,9 @@ function seed(repo) {
         assign: true,
         testsRequired: true,
       });
-      const member = identity(repo, owner);
-      const act = (ctx, command, data = {}) =>
-        (row = execute(ctx, 'task', row.id, command, {
+      const member = await identity(repo, owner);
+      const act = async (ctx, command, data = {}) =>
+        (row = await execute(ctx, 'task', row.id, command, {
           version: row.version,
           submissionId: row.latestId,
           ...data,
@@ -86,10 +86,10 @@ function seed(repo) {
       if (stage === 'declined')
         return act(member, 'decline', { reason: 'Lab duty overlaps the rehearsal. Please reassign.' });
       if (stage === 'assigned') return;
-      act(member, 'accept');
-      act(member, 'start');
+      await act(member, 'accept');
+      await act(member, 'start');
       if (stage === 'active') return;
-      act(member, 'submit', {
+      await act(member, 'submit', {
         notes: 'Checked the workshop build on desktop and mobile.',
         evidenceType: 'Testing evidence',
         evidence: 'https://example.org/checks',
@@ -97,16 +97,16 @@ function seed(repo) {
         testNotes: 'Manual walkthrough at 390 and 1440 pixels.',
       });
       if (stage === 'submitted') return;
-      act(head, 'review');
+      await act(head, 'review');
       if (stage === 'review') return;
       if (stage === 'revision')
         return act(head, 'revise', {
           reason: 'Add a keyboard-only run and include the focus order in your notes.',
         });
-      act(head, 'approve');
-      act(head, 'complete');
+      await act(head, 'approve');
+      await act(head, 'complete');
     }
-    task(
+    await task(
       'Publish the local setup checklist',
       lab,
       'member',
@@ -116,7 +116,7 @@ function seed(repo) {
       'Include versions and a smoke test.',
       'completed',
     );
-    task(
+    await task(
       'Check the event filter on small screens',
       web,
       'peer',
@@ -126,7 +126,7 @@ function seed(repo) {
       'No horizontal scrolling at 390 px.',
       'active',
     );
-    task(
+    await task(
       'Rehearse the workshop demo',
       lab,
       'peer',
@@ -136,7 +136,7 @@ function seed(repo) {
       'Run from a clean profile.',
       'declined',
     );
-    task(
+    await task(
       'Test keyboard access to the event form',
       web,
       'member',
@@ -146,7 +146,7 @@ function seed(repo) {
       'Reach submit and return to the first field.',
       'revision',
     );
-    task(
+    await task(
       'Review the cloud lab prerequisites',
       lab,
       'member',
@@ -156,7 +156,7 @@ function seed(repo) {
       'List missing packages and minimum versions.',
       'assigned',
     );
-    task(
+    await task(
       'Validate the schedule endpoint',
       web,
       'peer',
@@ -166,7 +166,7 @@ function seed(repo) {
       'Check empty, upcoming and past schedules.',
       'review',
     );
-    task(
+    await task(
       'Check sign-in on lab machines',
       lab,
       'member',
@@ -176,7 +176,7 @@ function seed(repo) {
       'Record the redirect and the landing page.',
       'submitted',
     );
-    make('request', {
+    await make('request', {
       title: 'Fix the workshop calendar offset',
       brief: 'The calendar entry opens at the wrong hour on mobile.',
       type: 'Bug',
@@ -191,7 +191,7 @@ function seed(repo) {
       'Cloud lab guide',
       'Tenure transfer notes',
     ].entries()) {
-      make('resource', {
+      await make('resource', {
         title,
         owner: i % 2 ? 'cohead' : 'head',
         topic: options.topic[i],
@@ -205,10 +205,10 @@ function seed(repo) {
 if (require.main === module) {
   assertLocal();
   const repo = openRepository(file);
-  try {
-    console.log(seed(repo) ? 'Fictional workspace created.' : 'Seed already present. No changes.', file);
-  } finally {
-    repo.close();
-  }
+  seed(repo)
+    .then((created) =>
+      console.log(created ? 'Fictional workspace created.' : 'Seed already present.', file),
+    )
+    .finally(() => repo.close());
 }
 module.exports = { seed };

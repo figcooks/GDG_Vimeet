@@ -92,33 +92,44 @@ export function TaskRows({
   tasks,
   empty = 'No matching tasks. Try changing the filters.',
   compact = false,
+  columns = false,
 }) {
   const { data, person, project, params } = useWorkspace();
   return tasks.length ? (
-    <ul>
-      {tasks.map((t) => (
-        <li key={t.id}>
-          <Link
-            className={'ws-task' + (compact ? ' ws-compact' : '')}
-            to={address({ ...params, task: t.id })}
-            state={{ fromList: true }}
-          >
-            <span className="ws-title">
-              <strong>{t.title}</strong>
-              <small>
-                {project(t.projectId)}
-                {data.lead ? ' · ' + person(t.owner) : ''}
-              </small>
-            </span>
-            <Due task={t} />
-            {!compact && <Status task={t} />}
-            <span className="ws-next">
-              {nextStep(t, data)} <Icon name="chevron-right" />
-            </span>
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <>
+      {columns && (
+        <div className="ws-task ws-labels" aria-hidden="true">
+          <span>{data.lead ? 'Task, project and owner' : 'Task and project'}</span>
+          <span>Due</span>
+          <span>Status</span>
+          <span>Next step</span>
+        </div>
+      )}
+      <ul>
+        {tasks.map((t) => (
+          <li key={t.id}>
+            <Link
+              className={'ws-task' + (compact ? ' ws-compact' : '')}
+              to={address({ ...params, task: t.id })}
+              state={{ fromList: true }}
+            >
+              <span className="ws-title">
+                <strong>{t.title}</strong>
+                <small>
+                  {project(t.projectId)}
+                  {data.lead ? ' · ' + person(t.owner) : ''}
+                </small>
+              </span>
+              <Due task={t} />
+              {!compact && <Status task={t} />}
+              <span className="ws-next">
+                {nextStep(t, data)} <Icon name="chevron-right" />
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
   ) : (
     <p className="ws-empty">{empty}</p>
   );
@@ -137,10 +148,10 @@ export function Activity({ events }) {
               className="ws-entry"
             >
               <span>
-                <strong>{task.title}</strong>
-                <small>
-                  {person(e.actor)} · {e.event}
-                </small>
+                <strong>
+                  {e.event} · {person(e.actor)}
+                </strong>
+                <small>{task.title}</small>
               </span>
               <small>{timestamp(e.at, data.zone)}</small>
             </Link>

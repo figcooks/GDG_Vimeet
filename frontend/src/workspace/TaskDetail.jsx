@@ -1,9 +1,33 @@
+import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useWorkspace, address, timestamp, review } from './model';
 import { Section, Heading, Status, Due, Out } from './Shared';
 
 function Decision({ task: t, latest }) {
-  const { data: d, edit } = useWorkspace();
+  const { data: d, edit, save, busy, refresh } = useWorkspace();
+  const [error, setError] = useState('');
+  async function advance(command) {
+    setError('');
+    try {
+      await save('/task/' + t.id + '/' + command, { version: t.version, submissionId: t.latestId });
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+  function direct(command, label) {
+    return (
+      <>
+        <button disabled={busy} className="ws-primary" onClick={() => advance(command)}>
+          {busy ? 'Saving…' : label}
+        </button>
+        {error && (
+          <p role="alert" className="ws-error">
+            {error} <button onClick={refresh}>Reload</button>
+          </p>
+        )}
+      </>
+    );
+  }
   const mine = d.actor.id === t.owner;
   const open = (kind) => edit({ kind, row: t });
   const selfReview = mine && review(t);
@@ -20,11 +44,16 @@ function Decision({ task: t, latest }) {
         {action('decline', 'Decline', true)}
       </div>
     );
-  if (mine && t.status === 'Accepted') return action('start', 'Start work');
+  if (mine && t.status === 'Accepted') return direct('start', 'Start work');
   if (mine && t.status === 'In progress')
     return action('submit', latest ? 'Resubmit work' : 'Submit work');
   if (selfReview) return <p>Another lead must review your submission.</p>;
-  if (!d.lead) return review(t) ? <p>Waiting for a leadership review.</p> : null;
+  if (!d.lead)
+    return review(t) ? (
+      <p>Waiting for a leadership review.</p>
+    ) : t.status === 'Approved' ? (
+      <p>Approved. A lead can now complete this task.</p>
+    ) : null;
   if (t.status === 'Declined')
     return (
       <div className="ws-actions">
@@ -33,7 +62,7 @@ function Decision({ task: t, latest }) {
       </div>
     );
   if (t.status === 'Draft') return action('assign', 'Assign task');
-  if (t.status === 'Submitted') return action('review', 'Start review');
+  if (t.status === 'Submitted') return direct('review', 'Start review');
   if (t.status === 'Under review')
     return (
       <>
@@ -47,6 +76,10 @@ function Decision({ task: t, latest }) {
       </>
     );
   if (t.status === 'Approved') return action('complete', 'Complete task');
+  if (t.status === 'Assigned') return <p>Waiting for the owner to accept.</p>;
+  if (t.status === 'Accepted') return <p>The owner can now start work.</p>;
+  if (t.status === 'In progress') return <p>Waiting for the owner to submit work.</p>;
+  if (t.status === 'Withdrawn') return <p>This assignment was withdrawn.</p>;
   return null;
 }
 function Evidence({ submission: s }) {

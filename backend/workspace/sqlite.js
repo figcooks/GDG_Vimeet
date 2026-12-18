@@ -7,7 +7,7 @@ function openRepository(file) {
   const db = new DatabaseSync(file);
   const one = (sql, ...params) => db.prepare(sql).get(...params);
   const run = (sql, ...params) => db.prepare(sql).run(...params);
-  function transaction(work) {
+  function migrate(work) {
     db.exec('BEGIN IMMEDIATE');
     try {
       const value = work();
@@ -19,7 +19,7 @@ function openRepository(file) {
     }
   }
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000');
-  transaction(() => {
+  migrate(() => {
     const version = one('PRAGMA user_version').user_version;
     const migrations = ['001.sql', '002.sql'];
     if (version < 0 || version > migrations.length) throw Error('Unsupported workspace schema');
@@ -27,6 +27,24 @@ function openRepository(file) {
       db.exec(fs.readFileSync(path.join(__dirname, migration), 'utf8'));
     }
   });
+  // DatabaseSync has one connection. Keep other requests out until the
+  // transaction callback (including all asynchronous writes) has settled.
+  let tail = Promise.resolve();
+  function transaction(work) {
+    const result = tail.then(async () => {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const value = await work(repository);
+        db.exec('COMMIT');
+        return value;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    });
+    tail = result.catch(() => {});
+    return result;
+  }
   function scoped({ team, tenure }) {
     return {
       list(kind) {
@@ -65,7 +83,7 @@ function openRepository(file) {
       },
     };
   }
-  return {
+  const repository = {
     transaction,
     scoped,
     close: () => db.close(),
@@ -109,5 +127,6 @@ function openRepository(file) {
         JSON.stringify(profile),
       ),
   };
+  return repository;
 }
 module.exports = { openRepository };

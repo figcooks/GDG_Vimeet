@@ -6,7 +6,7 @@ import {
   closed,
   overdue,
   queue,
-  review,
+  canReview,
   shortDate,
   statuses,
   taskSort,
@@ -17,13 +17,20 @@ import {
 export function Overview() {
   const { data: d, edit } = useWorkspace();
   const tasks = d.tasks;
-  const decisions = tasks
-    .filter((t) => queue(t, d))
-    .sort((a, b) => Number(review(b)) - Number(review(a)) || taskSort(a, b));
+  const decisions = tasks.filter((t) => (d.lead ? canReview(t, d) : queue(t, d))).sort(taskSort);
+  const followUp = tasks
+    .filter(
+      (t) =>
+        !decisions.includes(t) &&
+        !closed(t) &&
+        ((d.lead && queue(t, d)) ||
+          (t.owner === d.actor.id && ['Accepted', 'In progress'].includes(t.status))),
+    )
+    .sort(taskSort);
   const counts = [
     [
       d.lead ? 'For review' : 'Awaiting response',
-      d.lead ? tasks.filter(review) : decisions,
+      decisions,
       { status: d.lead ? 'Review queue' : 'Needs response' },
     ],
     ...(d.lead
@@ -43,7 +50,7 @@ export function Overview() {
         action={d.lead && (projects.length ? 'New task' : 'New project')}
         open={() => edit({ kind: projects.length ? 'task' : 'project' })}
       >
-        Overview
+        {d.lead ? 'Team overview' : 'My overview'}
       </Heading>
       <div className="ws-counts">
         {counts.map(([label, rows, filters]) => (
@@ -54,19 +61,29 @@ export function Overview() {
       </div>
       <div className="ws-columns">
         <div className="ws-stack">
-          <Section
-            title={d.lead ? 'Needs review' : 'Needs your response'}
-            link={<Link to="?view=tasks">All tasks</Link>}
-          >
-            <TaskRows
-              tasks={decisions}
-              empty={
-                d.lead
-                  ? 'No pending decisions. Check upcoming deadlines for the next handoff.'
-                  : 'No pending assignments or revisions. Check My tasks for ongoing work.'
-              }
-            />
-          </Section>
+          {(decisions.length > 0 || !followUp.length) && (
+            <Section
+              title={d.lead ? 'Needs review' : 'Needs your response'}
+              link={<Link to="?view=tasks">All tasks</Link>}
+            >
+              <TaskRows
+                tasks={decisions}
+                empty={
+                  d.lead
+                    ? 'No submissions waiting for your review.'
+                    : 'No pending assignments or revisions. Check My tasks for ongoing work.'
+                }
+              />
+            </Section>
+          )}
+          {followUp.length > 0 && (
+            <Section
+              title={d.lead ? 'Needs follow-up' : 'Continue working'}
+              link={!decisions.length && <Link to="?view=tasks">All tasks</Link>}
+            >
+              <TaskRows tasks={followUp} />
+            </Section>
+          )}
           <Section title="Active projects" link={<Link to="?view=projects">View all</Link>}>
             <ProjectsList rows={projects.slice(0, 4)} />
           </Section>
@@ -89,6 +106,8 @@ export function Overview() {
 }
 export function Tasks() {
   const { data: d, params: p, go, edit, person, project } = useWorkspace();
+  const [expanded, setExpanded] = useState(false);
+  const filters = ['deadline', 'projectId', 'owner', 'sort'].filter((key) => p[key]).length;
   const filter = (name) => ({
     name,
     required: false,
@@ -106,7 +125,7 @@ export function Tasks() {
         (!p.projectId || p.projectId === t.projectId) &&
         (!p.status ||
           p.status === t.status ||
-          (p.status === 'Review queue' && review(t)) ||
+          (p.status === 'Review queue' && canReview(t, d)) ||
           (p.status === 'Needs response' && queue(t, d)) ||
           (p.status === 'Revision requested' && t.revision)) &&
         (!p.deadline ||
@@ -137,7 +156,7 @@ export function Tasks() {
       >
         {d.lead ? 'Team tasks' : 'My tasks'}
       </Heading>
-      <div className="ws-filters">
+      <div className={'ws-filters' + (expanded ? ' ws-expanded' : '')}>
         <Field
           label="Search"
           name="q"
@@ -157,32 +176,46 @@ export function Tasks() {
             d.lead ? 'Review queue' : 'Needs response',
           ]}
         />
-        <Field
-          label="Deadline"
-          {...filter('deadline')}
-          options={[['', 'Any date'], 'Overdue', 'Next 7 days', 'Upcoming']}
-        />
-        <Field
-          label="Project"
-          {...filter('projectId')}
-          options={[['', 'All projects'], ...d.projects.map((item) => [item.id, item.title])]}
-        />
-        {d.lead && (
+        <button className="ws-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Fewer filters' : 'More filters'}
+          {filters ? ' (' + filters + ')' : ''}
+        </button>
+        <div className="ws-extra">
           <Field
-            label="Owner"
-            {...filter('owner')}
-            options={[['', 'Everyone'], ...d.people.map((item) => [item.id, item.name])]}
+            label="Deadline"
+            {...filter('deadline')}
+            options={[['', 'Any date'], 'Overdue', 'Next 7 days', 'Upcoming']}
           />
-        )}
-        <Field
-          label="Sort by"
-          {...filter('sort')}
-          options={[['', 'Due date'], 'Priority', 'Title', 'Recently updated']}
-        />
-        <button onClick={() => go({ view: 'tasks' }, true)}>Reset</button>
+          <Field
+            label="Project"
+            {...filter('projectId')}
+            options={[['', 'All projects'], ...d.projects.map((item) => [item.id, item.title])]}
+          />
+          {d.lead && (
+            <Field
+              label="Owner"
+              {...filter('owner')}
+              options={[['', 'Everyone'], ...d.people.map((item) => [item.id, item.name])]}
+            />
+          )}
+          <Field
+            label="Sort by"
+            {...filter('sort')}
+            options={[['', 'Due date'], 'Priority', 'Title', 'Recently updated']}
+          />
+        </div>
+        <button
+          onClick={() => {
+            setExpanded(false);
+            go({ view: 'tasks' }, true);
+          }}
+        >
+          Reset
+        </button>
       </div>
       <Section title={rows.length + ' task' + (rows.length === 1 ? '' : 's')}>
         <TaskRows
+          columns
           tasks={rows}
           empty={!d.tasks.length ? 'No assignments yet. New tasks will appear here.' : undefined}
         />
@@ -287,7 +320,10 @@ export function Requests() {
               ) : (
                 data.lead && (
                   <>
-                    <button onClick={() => edit({ kind: 'evaluate', row: r })}>
+                    <button
+                      className={!r.evaluation ? 'ws-primary' : ''}
+                      onClick={() => edit({ kind: 'evaluate', row: r })}
+                    >
                       {r.evaluation ? 'Edit evaluation' : 'Evaluate'}
                     </button>
                     {r.evaluation && (

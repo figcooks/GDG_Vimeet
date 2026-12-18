@@ -6,8 +6,8 @@ const now = () => new Date().toISOString();
 const closed = (t) => ['Completed', 'Withdrawn'].includes(t.status);
 const visible = (ctx, t) => ctx.lead || (ctx.actor.id === t.owner && t.status !== 'Draft');
 
-function find(ctx, kind, id) {
-  const row = typeof id === 'string' && ctx.store.get(kind, id);
+async function find(ctx, kind, id) {
+  const row = typeof id === 'string' && (await ctx.store.get(kind, id));
   check(row && (kind !== 'task' || visible(ctx, row)), 404, 'This item is unavailable.');
   return row;
 }
@@ -30,17 +30,17 @@ function common(ctx, b) {
     owner: owner(ctx, b.owner),
   };
 }
-function notify(store, recipient, t, event, key) {
+async function notify(store, recipient, t, event, key) {
   const id = [recipient, t.id, key].join(':');
-  if (!store.get('notice', id))
-    store.insert('notice', { id, recipient, taskId: t.id, event, at: now(), read: false });
+  if (!(await store.get('notice', id)))
+    await store.insert('notice', { id, recipient, taskId: t.id, event, at: now(), read: false });
 }
-function reminders(ctx, tasks) {
+async function reminders(ctx, tasks) {
   const day = today(),
     end = addDays(day, 2);
   for (const t of tasks) {
     if (!closed(t) && !['Draft', 'Declined'].includes(t.status) && t.due >= day && t.due <= end)
-      notify(ctx.store, ctx.actor.id, t, 'Due soon', 'due-' + t.due);
+      await notify(ctx.store, ctx.actor.id, t, 'Due soon', 'due-' + t.due);
   }
 }
 
@@ -57,11 +57,11 @@ const transitions = {
   approve: ['Under review', 'Approved', 'lead'],
   complete: ['Approved', 'Completed', 'lead'],
 };
-function record(ctx, task, from, reason = '') {
+async function record(ctx, task, from, reason = '') {
   const { store, actor, people } = ctx;
   const { id: taskId, version, status: to, owner, updatedAt: at } = task;
   const event = from === 'Under review' && to === 'In progress' ? 'Revision requested' : to;
-  store.insert('event', {
+  await store.insert('event', {
     id: randomUUID(),
     taskId,
     actor: actor.id,
@@ -78,10 +78,10 @@ function record(ctx, task, from, reason = '') {
   if (['Declined', 'Submitted', 'Completed'].includes(to))
     people.filter(isLead).forEach((p) => recipients.add(p.id));
   if (['Assigned', 'Approved', 'Completed', 'Revision requested'].includes(event)) recipients.add(owner);
-  for (const id of recipients) notify(store, id, task, event, version);
+  for (const id of recipients) await notify(store, id, task, event, version);
 }
-function transition(ctx, id, command, b) {
-  const task = find(ctx, 'task', id);
+async function transition(ctx, id, command, b) {
+  const task = await find(ctx, 'task', id);
   const rule = Object.hasOwn(transitions, command) && transitions[command];
   check(rule, 400, 'Unknown task command.');
   const [from, to, authority] = rule;
@@ -99,7 +99,7 @@ function transition(ctx, id, command, b) {
   if (command === 'submit') {
     const evidenceType = choice(b.evidenceType, options.evidenceType, 'link type');
     const test = choice(b.test, options.test, 'manual test result');
-    const submission = ctx.store.insert('submission', {
+    const submission = await ctx.store.insert('submission', {
       id: randomUUID(),
       taskId: id,
       number: task.submissions + 1,
@@ -116,7 +116,7 @@ function transition(ctx, id, command, b) {
     task.revision = false;
   }
   if (['review', 'revise', 'approve'].includes(command)) {
-    const latest = find(ctx, 'submission', task.latestId);
+    const latest = await find(ctx, 'submission', task.latestId);
     check(
       b.submissionId === latest.id && latest.taskId === task.id && latest.number === task.submissions,
       409,
@@ -133,7 +133,7 @@ function transition(ctx, id, command, b) {
     }
     if (command !== 'review') {
       task.revision = command === 'revise';
-      ctx.store.insert('review', {
+      await ctx.store.insert('review', {
         id: randomUUID(),
         submissionId: latest.id,
         actor: ctx.actor.id,
@@ -147,16 +147,16 @@ function transition(ctx, id, command, b) {
   task.version++;
   task.status = to;
   task.updatedAt = now();
-  ctx.store.update('task', task);
-  record(ctx, task, from, reason);
+  await ctx.store.update('task', task);
+  await record(ctx, task, from, reason);
   return task;
 }
-function draft(ctx, b, request) {
+async function draft(ctx, b, request) {
   check(ctx.lead, 403, 'Leadership access required.');
-  const project = find(ctx, 'project', b.projectId);
+  const project = await find(ctx, 'project', b.projectId);
   check(!project.archived, 409, 'Choose an active project.');
   check(typeof b.testsRequired === 'boolean' && typeof b.assign === 'boolean', 400);
-  const task = ctx.store.insert('task', {
+  const task = await ctx.store.insert('task', {
     ...common(ctx, b),
     id: randomUUID(),
     status: 'Draft',
@@ -171,7 +171,7 @@ function draft(ctx, b, request) {
     submissions: 0,
     requestId: request?.id,
   });
-  record(ctx, task, null);
+  await record(ctx, task, null);
   return b.assign ? transition(ctx, task.id, 'assign', { version: 1 }) : task;
 }
 module.exports = { find, current, common, owner, visible, closed, reminders, draft, transition, now };

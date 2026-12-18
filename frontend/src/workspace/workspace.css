@@ -271,7 +271,7 @@
     gap: 24px;
     max-width: 1472px;
     margin: auto;
-    padding: 28px 32px 48px;
+    padding: 20px 32px 40px;
     grid-template-columns: minmax(0, 1fr);
   }
   & main > button,
@@ -323,9 +323,7 @@
     text-decoration: none;
   }
   & .ws-counts b {
-    background: var(--quiet);
-    border-radius: 4px;
-    min-width: 24px;
+    color: var(--hover);
     text-align: center;
     padding: 2px 4px;
   }
@@ -333,7 +331,7 @@
   & .ws-stack,
   & .ws-detail {
     display: grid;
-    gap: 24px;
+    gap: 16px;
     align-items: start;
     grid-template-columns: minmax(0, 1fr);
   }
@@ -345,13 +343,13 @@
   }
   & .ws-section {
     border: 1px solid var(--divider);
-    border-radius: 8px;
+    border-radius: 6px;
     background: var(--surface);
     min-width: 0;
   }
   & .ws-section > .ws-line {
-    min-height: 56px;
-    padding: 8px 20px;
+    min-height: 48px;
+    padding: 4px 20px;
     border-bottom: 1px solid var(--divider);
   }
   & li + li,
@@ -401,10 +399,10 @@
   }
   & .ws-task {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(76px, 15%) minmax(100px, 20%) minmax(96px, auto);
+    grid-template-columns: minmax(0, 1fr) minmax(76px, 15%) minmax(108px, 20%) 104px;
     align-items: center;
     gap: 12px;
-    padding: 16px 20px;
+    padding: 12px 20px;
     font-weight: 400;
     color: var(--secondary);
   }
@@ -498,6 +496,35 @@
   }
   & progress::-webkit-progress-value {
     background: var(--action);
+  }
+  & .ws-extra {
+    display: contents;
+  }
+  & .ws-more {
+    display: none;
+  }
+  & .ws-labels {
+    padding-block: 8px;
+    background: var(--canvas);
+    border-bottom: 1px solid var(--divider);
+    font-weight: 500;
+    & span:last-child {
+      text-align: right;
+    }
+  }
+  & .ws-task .ws-status {
+    padding: 0;
+    background: transparent;
+  }
+  & .ws-columns .ws-stack:last-child .ws-section {
+    background: transparent;
+    border: 0;
+  }
+  & .ws-columns .ws-stack:last-child :is(.ws-line, .ws-entry, .ws-deadline) {
+    padding-inline: 8px;
+  }
+  & .ws-columns .ws-stack:last-child a:hover {
+    background: var(--surface);
   }
   & .ws-filters {
     display: flex;
@@ -639,6 +666,19 @@
     }
   }
   @media (max-width: 720px) {
+    & .ws-more {
+      display: inline-flex;
+    }
+    & .ws-filters:not(.ws-expanded) .ws-extra,
+    & .ws-labels {
+      display: none;
+    }
+    & .ws-filters {
+      gap: 8px;
+    }
+    & .ws-filters label {
+      flex-basis: 112px;
+    }
     & .ws-main main {
       padding: 16px;
       gap: 16px;
@@ -679,9 +719,11 @@
     }
     & .ws-entry,
     & .ws-body,
-    & .ws-section > .ws-line,
     & .ws-deadline {
       padding: 12px 16px;
+    }
+    & .ws-section > .ws-line {
+      padding: 4px 16px;
     }
     & .ws-counts {
       gap: 0 8px;

@@ -9,9 +9,7 @@ const labels = {
   accept: 'Accept task',
   assign: 'Assign task',
   decline: 'Decline task',
-  start: 'Start work',
   submit: 'Submit for review',
-  review: 'Start review',
   approve: 'Approve deliverable',
   revise: 'Request changes',
   complete: 'Complete task',
@@ -188,10 +186,8 @@ function Inputs({ kind, row: r, request, projectId }) {
           archive: 'Archived projects stay readable. Finish all open tasks first.',
           withdraw: 'Withdraw this assignment from active work?',
           complete: 'Record this approved task as completed?',
-          review: 'Begin chapter review of version ' + r.submissions + '?',
           assign: 'Send this assignment to its owner?',
           accept: 'Accept responsibility for this assignment?',
-          start: 'Move this assignment to In progress?',
         }[kind]
       }
     </p>

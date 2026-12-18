@@ -24,25 +24,27 @@ function workspaceApi(repo, serverPort = port) {
   api.post(
     '/login',
     createRateLimiter({ windowMs: 60000, windowMax: 25, message: 'Try again in a minute.' }),
-    (req, res) => {
-      const token = repo.transaction(() => login(repo, req.body));
+    async (req, res) => {
+      const token = await repo.transaction((tx) => login(tx, req.body));
       res.cookie(cookie, token, { ...options, maxAge: ttl }).json({ ok: true });
     },
   );
-  api.post('/logout', (req, res) => {
-    if (req.cookies[cookie]) repo.revoke(digest(req.cookies[cookie]));
+  api.post('/logout', async (req, res) => {
+    if (req.cookies[cookie]) await repo.transaction((tx) => tx.revoke(digest(req.cookies[cookie])));
     res.clearCookie(cookie, options).json({ ok: true });
   });
   function route(handler) {
-    return (req, res) =>
+    return async (req, res) =>
       res.json(
-        repo.transaction(() => handler(authorize(repo, req.cookies[cookie]), req.params, req.body)),
+        await repo.transaction(async (tx) =>
+          handler(await authorize(tx, req.cookies[cookie]), req.params, req.body),
+        ),
       );
   }
   // The sign-in screen can check for a session without an expected HTTP error.
   api.get('/session', (req, res) => {
     if (!req.cookies[cookie]) return res.json({ authenticated: false });
-    return route((ctx) => ({ authenticated: true, ...snapshot(ctx) }))(req, res);
+    return route(async (ctx) => ({ authenticated: true, ...(await snapshot(ctx)) }))(req, res);
   });
   api.get('/', route(snapshot));
   api.get(

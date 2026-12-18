@@ -68,7 +68,7 @@ function Navigation({ data, view, close, logout, lastTasks }) {
       </div>
       <div className="ws-dept">
         <strong>Technical</strong>
-        <small>Team workspace</small>
+        <small>{lead ? 'Team workspace' : 'Personal workspace'}</small>
       </div>
       <nav aria-label="Technical workspace">
         {Object.entries(views).map(([key, [label, icon]]) => (
@@ -255,7 +255,7 @@ export default function Workspace() {
             </button>
             <span>Technical</span>
             <Icon name="chevron-right" />
-            <span>{view === 'tasks' && data.lead ? 'Team tasks' : views[view][0]}</span>
+            <span>{data.actor.role}</span>
             <button className="ws-refresh" onClick={refresh} disabled={busy}>
               Refresh
             </button>

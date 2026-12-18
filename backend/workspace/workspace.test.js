@@ -16,10 +16,22 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdg-technical-'));
 const file = path.join(dir, 'test.sqlite');
 let repo, server, url;
 const cookies = {};
+// Exercise the same API suite with delayed provider calls bound to each transaction.
+function delayed(source) {
+  return new Proxy(source, {
+    get(target, key) {
+      if (key === 'scoped') return (scope) => delayed(target.scoped(scope));
+      return async (...args) => {
+        await new Promise((resolve) => setImmediate(resolve));
+        return target[key](...args);
+      };
+    },
+  });
+}
 async function open() {
   repo = openRepository(file);
   const app = express();
-  app.use(base, workspaceApi(repo));
+  app.use(base, workspaceApi({ transaction: (work) => repo.transaction((tx) => work(delayed(tx))) }));
   app.use('/api/teams', require('../routes/teams'));
   app.use('/api/faculty', require('../routes/faculty'));
   await new Promise((resolve) => {
@@ -75,8 +87,8 @@ const evidence = {
 };
 before(async () => {
   await open();
-  assert.ok(seed(repo));
-  assert.equal(seed(repo), false);
+  assert.ok(await seed(repo));
+  assert.equal(await seed(repo), false);
   for (const id of ['head', 'cohead', 'member', 'peer']) await sign(id);
 });
 after(async () => {
@@ -98,7 +110,7 @@ test('validation rejects malformed links, github impostors and impossible dates'
   assert.equal(link('https://github.com/a/b/issues/1', 'Issue'), 'https://github.com/a/b/issues/1');
 });
 test('repository contract: isolation, rollback, immutability and durable reload', async () => {
-  const scoped = identity(repo, 'head').store;
+  const scoped = (await identity(repo, 'head')).store;
   const record = scoped.list('event')[0];
   assert.throws(() => scoped.update('event', record));
   for (const scope of [
@@ -110,7 +122,7 @@ test('repository contract: isolation, rollback, immutability and durable reload'
     assert.deepEqual(other.list('event'), []);
     assert.throws(() => other.update('event', record));
   }
-  assert.throws(() =>
+  await assert.rejects(() =>
     repo.transaction(() => {
       scoped.insert('project', { id: 'rollback' });
       throw Error('abort');
@@ -118,9 +130,31 @@ test('repository contract: isolation, rollback, immutability and durable reload'
   );
   await close();
   await open();
-  const reopened = identity(repo, 'head').store;
+  const reopened = (await identity(repo, 'head')).store;
   assert.deepEqual(reopened.get('event', record.id), record);
   assert.equal(reopened.get('project', 'rollback'), undefined);
+});
+test('asynchronous failure rolls back before another transaction enters', async () => {
+  const scope = { team: 'technical', tenure: 'current' };
+  const failure = repo.transaction(async (tx) => {
+    tx.scoped(scope).insert('project', { id: 'async-rollback' });
+    await new Promise((resolve) => setImmediate(resolve));
+    throw Error('rejected write');
+  });
+  const next = repo.transaction((tx) => tx.scoped(scope).get('project', 'async-rollback'));
+  await assert.rejects(failure, /rejected write/);
+  assert.equal(await next, undefined);
+});
+test('directory allowlist keeps future identity fields private', async () => {
+  const context = await identity(
+    {
+      directory: async () =>
+        repo.directory('technical', today()).map((p) => ({ ...p, privateEmail: 'fixture' })),
+      scoped: repo.scoped,
+    },
+    'head',
+  );
+  assert.ok(context.people.every((p) => !('privateEmail' in p)));
 });
 test('denied logins, direct reads and forged permissions', async () => {
   const id = (await call('head')).tasks.find((t) => t.owner === 'peer').id;
@@ -177,9 +211,9 @@ test('identity and session expiry rechecked after login', async () => {
     await sign('peer');
   }
   db.close();
-  const actor = identity(repo, 'peer').actor;
+  const actor = (await identity(repo, 'peer')).actor;
   repo.issue(digest('expired'), actor, 1);
-  assert.throws(() => authorize(repo, 'expired'), { status: 401 });
+  await assert.rejects(() => authorize(repo, 'expired'), { status: 401 });
   await call('peer', '/logout', {});
   await call('peer', '', undefined, 401);
   await sign('peer');
@@ -193,12 +227,12 @@ test('cold backup restores history, assignment scope and membership rules', asyn
     const restored = openRepository(backup);
     try {
       const { snapshot } = require('./service');
-      const copy = restored.transaction(() => snapshot(identity(restored, 'member')));
+      const copy = await restored.transaction(async (tx) => snapshot(await identity(tx, 'member')));
       assert.deepEqual(copy.tasks, original.tasks);
       assert.deepEqual(copy.events, original.events);
       assert.deepEqual(copy.submissions, original.submissions);
       for (const id of ['outside', 'inactive', 'expired']) {
-        assert.throws(() => identity(restored, id), { status: 403 });
+        await assert.rejects(() => identity(restored, id), { status: 403 });
       }
     } finally {
       restored.close();

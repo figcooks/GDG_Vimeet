@@ -14,12 +14,12 @@ const {
   now,
 } = require('./workflow');
 
-function snapshot(ctx) {
+async function snapshot(ctx) {
   const { actor, lead, people, store } = ctx;
-  const tasks = store.list('task').filter((t) => visible(ctx, t));
+  const tasks = (await store.list('task')).filter((t) => visible(ctx, t));
   const ids = new Set(tasks.map((t) => t.id));
-  const related = (kind) => store.list(kind).filter((row) => ids.has(row.taskId));
-  reminders(ctx, tasks);
+  const related = async (kind) => (await store.list(kind)).filter((row) => ids.has(row.taskId));
+  await reminders(ctx, tasks);
   return {
     actor,
     lead,
@@ -29,31 +29,30 @@ function snapshot(ctx) {
     today: today(),
     weekEnd: addDays(today(), 6),
     tasks,
-    projects: store.list('project'),
-    resources: store.list('resource'),
-    requests: store
-      .list('request')
+    projects: await store.list('project'),
+    resources: await store.list('resource'),
+    requests: (await store.list('request'))
       .filter((r) => lead || r.author === actor.id)
       .map((r) => ({ ...r, converted: Boolean(r.taskId), taskId: ids.has(r.taskId) ? r.taskId : null })),
-    submissions: related('submission'),
-    reviews: related('review'),
-    events: related('event'),
-    notices: related('notice').filter((n) => n.recipient === actor.id),
+    submissions: await related('submission'),
+    reviews: await related('review'),
+    events: await related('event'),
+    notices: (await related('notice')).filter((n) => n.recipient === actor.id),
   };
 }
-function execute(ctx, kind, id, command, b) {
+async function execute(ctx, kind, id, command, b) {
   const { store, actor, lead } = ctx;
   check(b && typeof b === 'object' && !Array.isArray(b));
   if (kind === 'task') return id ? transition(ctx, id, command, b) : draft(ctx, b);
   if (kind === 'notice' && command === 'read') {
-    const notice = find(ctx, kind, id);
+    const notice = await find(ctx, kind, id);
     check(notice.recipient === actor.id, 403);
-    find(ctx, 'task', notice.taskId);
+    await find(ctx, 'task', notice.taskId);
     return store.update(kind, { ...notice, read: true });
   }
   check(['project', 'resource', 'request'].includes(kind), 404, 'Unknown workspace item.');
   check(lead || (kind === 'request' && !id), 403, 'Leadership access required.');
-  const existing = id ? find(ctx, kind, id) : null;
+  const existing = id ? await find(ctx, kind, id) : null;
   const row = existing
     ? { ...existing, version: existing.version + 1 }
     : { id: randomUUID(), version: 1, author: actor.id };
@@ -63,7 +62,7 @@ function execute(ctx, kind, id, command, b) {
     check(!row.archived, 409, 'This project is archived.');
     if (command === 'archive') {
       check(
-        !store.list('task').some((t) => t.projectId === id && !closed(t)),
+        !(await store.list('task')).some((t) => t.projectId === id && !closed(t)),
         409,
         'Finish open work before archiving.',
       );
@@ -102,8 +101,8 @@ function execute(ctx, kind, id, command, b) {
       row.priority = choice(b.priority, options.priority, 'priority');
     } else {
       check(command === 'convert' && row.evaluation, 409, 'Evaluate the request before conversion.');
-      const task = draft(ctx, b, row);
-      store.update(kind, { ...row, taskId: task.id });
+      const task = await draft(ctx, b, row);
+      await store.update(kind, { ...row, taskId: task.id });
       return task;
     }
   }

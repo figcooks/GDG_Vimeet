@@ -25,10 +25,11 @@ export const statuses = [
 ];
 export const closed = (t) => ['Completed', 'Withdrawn'].includes(t.status);
 export const review = (t) => ['Submitted', 'Under review'].includes(t.status);
+export const canReview = (t, d) => d.lead && review(t) && t.owner !== d.actor.id;
 export const overdue = (t, d) => !closed(t) && t.due < d.today;
 export const queue = (t, d) =>
   d.lead
-    ? (review(t) && t.owner !== d.actor.id) ||
+    ? canReview(t, d) ||
       ['Declined', 'Draft', 'Approved'].includes(t.status) ||
       overdue(t, d) ||
       (t.owner === d.actor.id && (t.revision || t.status === 'Assigned'))
@@ -43,7 +44,7 @@ export function nextStep(t, d) {
     if (step[t.status]) return step[t.status];
   }
   if (d.lead) {
-    if (review(t) && t.owner !== d.actor.id) return 'Review v' + t.submissions;
+    if (canReview(t, d)) return 'Review v' + t.submissions;
     if (t.status === 'Approved') return 'Complete';
     if (t.status === 'Declined') return 'Reassign';
     if (t.status === 'Draft') return 'Assign';

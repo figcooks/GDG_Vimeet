@@ -53,7 +53,7 @@ async function check() {
   const dir = mkdtempSync(join(tmpdir(), 'technical-keyboard-'));
   const file = join(dir, 'browser.sqlite');
   const repo = openRepository(file);
-  seed(repo);
+  await seed(repo);
   repo.close();
   const server = await start(file, port + 1);
   let browser;
@@ -79,11 +79,11 @@ async function check() {
     const member = await login('member', 390, 844);
     await open(member);
     await action(member, 'Accept task');
-    await action(member, 'Start work');
+    await press(member, button(member, 'Start work'));
     await submit(member, false);
     const head = await login('head', 1440, 900);
     await open(head);
-    await action(head, 'Start review');
+    await press(head, button(head, 'Start review'));
     await press(head, button(head, 'Request changes'));
     await enter(head, 'reason', 'Include version numbers');
     await confirm(head, 'Request changes');
@@ -93,7 +93,7 @@ async function check() {
     const cohead = await login('cohead', 768, 1024);
     await open(cohead);
     await cohead.getByText('Added versions').waitFor();
-    await action(cohead, 'Start review');
+    await press(cohead, button(cohead, 'Start review'));
     await action(cohead, 'Approve deliverable');
     await action(cohead, 'Complete task');
     await cohead.getByText('Chapter review complete.').waitFor();
