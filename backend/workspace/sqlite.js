@@ -21,8 +21,11 @@ function openRepository(file) {
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000');
   transaction(() => {
     const version = one('PRAGMA user_version').user_version;
-    if (version === 0) db.exec(fs.readFileSync(path.join(__dirname, '001.sql'), 'utf8'));
-    else if (version !== 1) throw Error('Unsupported workspace schema');
+    const migrations = ['001.sql', '002.sql'];
+    if (version < 0 || version > migrations.length) throw Error('Unsupported workspace schema');
+    for (const migration of migrations.slice(version)) {
+      db.exec(fs.readFileSync(path.join(__dirname, migration), 'utf8'));
+    }
   });
   function scoped({ team, tenure }) {
     return {

@@ -253,6 +253,13 @@ export function Projects() {
 }
 export function Requests() {
   const { data, edit, person } = useWorkspace();
+  function requestStatus(request) {
+    const task = data.tasks.find((item) => item.id === request.taskId);
+    if (task?.status === 'Completed' && request.type === 'Bug') return 'Resolved by team';
+    if (task) return 'Task · ' + task.status;
+    if (request.converted) return 'Converted';
+    return request.evaluation ? 'Evaluated' : 'New';
+  }
   return (
     <>
       <Heading action="New request" open={() => edit({ kind: 'request' })}>
@@ -266,7 +273,7 @@ export function Requests() {
           <article key={r.id} className="ws-body">
             <div className="ws-line">
               <h3>{r.title}</h3>
-              <span>{r.converted ? 'Converted' : r.evaluation ? 'Evaluated' : 'New'}</span>
+              <span>{requestStatus(r)}</span>
             </div>
             <small>
               {r.type} · {person(r.author)} · {r.priority} priority

@@ -151,6 +151,7 @@ test('denied logins, direct reads and forged permissions', async () => {
 });
 test('identity and session expiry rechecked after login', async () => {
   const db = new DatabaseSync(file);
+  const owned = (await call('peer')).tasks[0].id;
   for (const [set, reset] of [
     ["users SET active=0 WHERE id='peer'", "users SET active=1 WHERE id='peer'"],
     [
@@ -168,10 +169,12 @@ test('identity and session expiry rechecked after login', async () => {
   ]) {
     db.exec('UPDATE ' + set);
     try {
-      await call('peer', '', undefined, 403);
+      await call('peer', '/task/' + owned, undefined, 401);
     } finally {
       db.exec('UPDATE ' + reset);
     }
+    await call('peer', '', undefined, 401);
+    await sign('peer');
   }
   db.close();
   const actor = identity(repo, 'peer').actor;
@@ -180,6 +183,29 @@ test('identity and session expiry rechecked after login', async () => {
   await call('peer', '/logout', {});
   await call('peer', '', undefined, 401);
   await sign('peer');
+});
+test('cold backup restores history, assignment scope and membership rules', async () => {
+  const original = await call('member');
+  const backup = path.join(dir, 'restored.sqlite');
+  await close();
+  try {
+    fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
+    const restored = openRepository(backup);
+    try {
+      const { snapshot } = require('./service');
+      const copy = restored.transaction(() => snapshot(identity(restored, 'member')));
+      assert.deepEqual(copy.tasks, original.tasks);
+      assert.deepEqual(copy.events, original.events);
+      assert.deepEqual(copy.submissions, original.submissions);
+      for (const id of ['outside', 'inactive', 'expired']) {
+        assert.throws(() => identity(restored, id), { status: 403 });
+      }
+    } finally {
+      restored.close();
+    }
+  } finally {
+    await open();
+  }
 });
 test('public API only reads its public collections, even with a workspace session', async (t) => {
   const privateData = await call('head');
