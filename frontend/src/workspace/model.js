@@ -52,6 +52,32 @@ export function nextStep(t, d) {
   return 'Open';
 }
 export const taskSort = (a, b) => a.due.localeCompare(b.due);
+export function projectProgress(project, tasks) {
+  const work = tasks.filter((t) => t.projectId === project.id && t.status !== 'Withdrawn');
+  const done = work.filter((t) => t.status === 'Completed').length;
+  return { done, total: work.length, delivered: done > 0 && done === work.length && !project.archived };
+}
+export function projectMatches(project, tasks, filter) {
+  if (filter === 'Archived') return !!project.archived;
+  if (filter === 'Active') return !project.archived;
+  if (filter === 'Fully delivered') return projectProgress(project, tasks).delivered;
+  return true;
+}
+export function taskPreset(params, label) {
+  const next = { ...params };
+  delete next.status;
+  delete next.deadline;
+  if (label === 'Overdue') next.deadline = label;
+  else if (label !== 'All') next.status = label === 'Needs review' ? 'Review queue' : label;
+  return next;
+}
+export function recentCompletions(tasks, events) {
+  const times = new Map(events.filter((e) => e.to === 'Completed').map((e) => [e.taskId, e.at]));
+  return tasks
+    .filter((t) => t.status === 'Completed')
+    .map((t) => ({ ...t, completedAt: times.get(t.id) }))
+    .sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
+}
 export const shortDate = (value) =>
   new Date(value + 'T00:00:00Z').toLocaleDateString('en-GB', {
     day: 'numeric',

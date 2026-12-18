@@ -1,6 +1,15 @@
 import { Link } from 'react-router-dom';
 import Icon from '../components/ui/Icon';
-import { useWorkspace, address, overdue, shortDate, timestamp, nextStep, taskSort } from './model';
+import {
+  useWorkspace,
+  address,
+  overdue,
+  shortDate,
+  timestamp,
+  nextStep,
+  taskSort,
+  projectProgress,
+} from './model';
 
 export function Field({ label, name, options, area, value, controlled, required = true, ...props }) {
   const common = {
@@ -98,8 +107,14 @@ export function TaskRows({
   return tasks.length ? (
     <>
       {columns && (
-        <div className="ws-task ws-labels" aria-hidden="true">
-          <span>{data.lead ? 'Task, project and owner' : 'Task and project'}</span>
+        <div className={'ws-task ws-labels' + (data.lead ? ' ws-team-row' : '')} aria-hidden="true">
+          <span>Task</span>
+          {data.lead && (
+            <>
+              <span className="ws-wide">Project</span>
+              <span className="ws-wide">Assignee</span>
+            </>
+          )}
           <span>Due</span>
           <span>Status</span>
           <span>Next step</span>
@@ -109,18 +124,35 @@ export function TaskRows({
         {tasks.map((t) => (
           <li key={t.id}>
             <Link
-              className={'ws-task' + (compact ? ' ws-compact' : '')}
+              className={
+                'ws-task' + (compact ? ' ws-compact' : '') + (columns && data.lead ? ' ws-team-row' : '')
+              }
               to={address({ ...params, task: t.id })}
               state={{ fromList: true }}
             >
               <span className="ws-title">
                 <strong>{t.title}</strong>
-                <small>
+                <small className="ws-context">
                   {project(t.projectId)}
                   {data.lead ? ' · ' + person(t.owner) : ''}
                 </small>
+                {columns && <small>{t.priority} priority</small>}
               </span>
-              <Due task={t} />
+              {columns && data.lead && (
+                <>
+                  <span className="ws-wide">{project(t.projectId)}</span>
+                  <span className="ws-wide">{person(t.owner)}</span>
+                </>
+              )}
+              {compact ? (
+                <time dateTime={t.completedAt}>
+                  {t.completedAt
+                    ? 'Completed ' + timestamp(t.completedAt, data.zone)
+                    : 'Completion date unavailable'}
+                </time>
+              ) : (
+                <Due task={t} />
+              )}
               {!compact && <Status task={t} />}
               <span className="ws-next">
                 {nextStep(t, data)} <Icon name="chevron-right" />
@@ -163,34 +195,78 @@ export function Activity({ events }) {
     <p className="ws-empty">Task changes will appear here.</p>
   );
 }
-export function ProjectsList({ rows }) {
-  const { data, person } = useWorkspace();
+export function ProjectsList({ rows, columns = false }) {
+  const { data, person, params } = useWorkspace();
   return rows.length ? (
-    <ul>
-      {rows.map((p) => {
-        const tasks = data.tasks.filter((t) => t.projectId === p.id && t.status !== 'Withdrawn');
-        const done = tasks.filter((t) => t.status === 'Completed').length;
-        return (
-          <li key={p.id}>
-            <Link className="ws-entry" to={address({ view: 'projects', project: p.id })}>
-              <span>
-                <strong>{p.title}</strong>
-                <small>
-                  {person(p.owner)} · {p.priority} priority · Due {shortDate(p.due)}
-                </small>
-              </span>
-              <span className="ws-progress">
-                {done} of {tasks.length} {data.lead ? '' : 'personal '}tasks complete
-                <progress max={tasks.length || 1} value={done} aria-label={p.title + ' completion'} />
-              </span>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
+    <div className={columns ? 'ws-projects' : ''}>
+      {columns && (
+        <div className="ws-project-head ws-labels" aria-hidden="true">
+          <span>Project</span>
+          <span>Owner</span>
+          <span>Priority</span>
+          <span>Due</span>
+          <span>{data.lead ? 'Tasks' : 'My tasks'}</span>
+          <span>Progress</span>
+          <span>Action</span>
+        </div>
+      )}
+      <ul>
+        {rows.map((p) => {
+          const { done, total, delivered } = projectProgress(p, data.tasks);
+          return (
+            <li key={p.id}>
+              <Link
+                className="ws-entry"
+                to={address({ ...(columns ? params : {}), view: 'projects', project: p.id })}
+              >
+                <span>
+                  <strong>{p.title}</strong>
+                  {p.archived ? (
+                    <small>Archived</small>
+                  ) : (
+                    data.lead &&
+                    delivered && (
+                      <small className="ws-delivered">All tasks complete · Still active</small>
+                    )
+                  )}
+                  <small className="ws-context">
+                    {person(p.owner)} · {p.priority} priority · Due {shortDate(p.due)}
+                  </small>
+                </span>
+                {columns && (
+                  <>
+                    <span className="ws-wide">{person(p.owner)}</span>
+                    <span className="ws-wide">{p.priority}</span>
+                    <span className="ws-wide">{shortDate(p.due)}</span>
+                    <span className="ws-wide">
+                      {done} of {total}
+                    </span>
+                  </>
+                )}
+                <span className="ws-progress">
+                  <span className="ws-context">
+                    {done} of {total} {data.lead ? '' : 'personal '}tasks complete
+                  </span>
+                  <progress max={total || 1} value={done} aria-label={p.title + ' completion'} />
+                </span>
+                {columns && (
+                  <span className="ws-next">
+                    Open <Icon name="chevron-right" />
+                  </span>
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   ) : (
     <p className="ws-empty">
-      {data.lead ? 'No projects here. Create a project to organize work.' : 'No projects to show yet.'}
+      {columns && data.projects.length
+        ? 'No projects match this filter. Select All projects to see the full list.'
+        : data.lead
+          ? 'No projects here. Create a project to organize work.'
+          : 'No projects to show yet.'}
     </p>
   );
 }

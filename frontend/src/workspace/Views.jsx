@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import Icon from '../components/ui/Icon';
 import { Link } from 'react-router-dom';
 import { Activity, Deadlines, Field, Heading, Out, ProjectsList, Section, TaskRows } from './Shared';
 import {
@@ -10,9 +11,25 @@ import {
   shortDate,
   statuses,
   taskSort,
+  projectMatches,
+  projectProgress,
+  taskPreset,
+  recentCompletions,
   timestamp,
   useWorkspace,
 } from './model';
+
+function QuickFilters({ label, values, current, choose }) {
+  return (
+    <div role="group" aria-label={label} className="ws-quick">
+      {values.map((value) => (
+        <button key={value} aria-pressed={current === value} onClick={() => choose(value)}>
+          {value}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function Overview() {
   const { data: d, edit } = useWorkspace();
@@ -41,9 +58,7 @@ export function Overview() {
     ['Completed', tasks.filter((t) => t.status === 'Completed'), { status: 'Completed' }],
   ];
   const projects = d.projects.filter((p) => !p.archived);
-  const finished = tasks
-    .filter((t) => t.status === 'Completed')
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const finished = recentCompletions(tasks, d.events);
   return (
     <>
       <Heading
@@ -55,7 +70,7 @@ export function Overview() {
       <div className="ws-counts">
         {counts.map(([label, rows, filters]) => (
           <Link key={label} to={address({ view: 'tasks', ...filters })}>
-            {label} <b>{rows.length}</b>
+            {label} <b data-stat={label}>{rows.length}</b>
           </Link>
         ))}
       </div>
@@ -148,6 +163,10 @@ export function Tasks() {
       return taskSort(a, b);
     });
   const active = d.projects.some((item) => !item.archived);
+  const preset =
+    p.status && p.deadline
+      ? null
+      : p.deadline || (p.status === 'Review queue' ? 'Needs review' : p.status) || 'All';
   return (
     <>
       <Heading
@@ -156,6 +175,12 @@ export function Tasks() {
       >
         {d.lead ? 'Team tasks' : 'My tasks'}
       </Heading>
+      <QuickFilters
+        label="Task shortcuts"
+        values={['All', ...(d.lead ? ['Needs review'] : []), 'Overdue', 'In progress', 'Completed']}
+        current={preset}
+        choose={(label) => go(taskPreset(p, label), true)}
+      />
       <div className={'ws-filters' + (expanded ? ' ws-expanded' : '')}>
         <Field
           label="Search"
@@ -224,7 +249,10 @@ export function Tasks() {
   );
 }
 export function Projects() {
-  const { data: d, params, edit, person } = useWorkspace();
+  const { data: d, params, edit, person, go } = useWorkspace();
+  const choices = ['All projects', 'Active', ...(d.lead ? ['Fully delivered'] : []), 'Archived'];
+  const filter = choices.includes(params.state) ? params.state : choices[0];
+  const rows = d.projects.filter((row) => projectMatches(row, d.tasks, filter));
   const p = d.projects.find((row) => row.id === params.project);
   if (params.project && !p)
     return (
@@ -238,20 +266,21 @@ export function Projects() {
         <Heading action={d.lead && 'New project'} open={() => edit({ kind: 'project' })}>
           Projects
         </Heading>
-        <Section title="Active">
-          <ProjectsList rows={d.projects.filter((row) => !row.archived)} />
+        <QuickFilters
+          label="Project status"
+          values={choices}
+          current={filter}
+          choose={(state) => go({ view: 'projects', state }, true)}
+        />
+        <Section title={rows.length + ' project' + (rows.length === 1 ? '' : 's')}>
+          <ProjectsList rows={rows} columns />
         </Section>
-        {d.projects.some((row) => row.archived) && (
-          <Section title="Archived">
-            <ProjectsList rows={d.projects.filter((row) => row.archived)} />
-          </Section>
-        )}
       </>
     );
   const tasks = d.tasks.filter((t) => t.projectId === p.id);
   return (
     <>
-      <Link to="?view=projects">Back to projects</Link>
+      <Link to={address({ view: 'projects', state: filter })}>Back to projects</Link>
       <Heading
         action={d.lead && !p.archived && 'New task'}
         open={() => edit({ kind: 'task', projectId: p.id })}
@@ -261,6 +290,9 @@ export function Projects() {
       <Section title={p.archived ? 'Archived project' : 'Objective'}>
         <div className="ws-body">
           <p>{p.objective}</p>
+          {d.lead && projectProgress(p, d.tasks).delivered && (
+            <p>All tasks complete. This project remains active until a lead archives it.</p>
+          )}
           <p>
             Owner · {person(p.owner)} &nbsp; / &nbsp; {p.priority} priority &nbsp; / &nbsp; Due{' '}
             {shortDate(p.due)}
@@ -343,28 +375,58 @@ export function Requests() {
 }
 export function Knowledge() {
   const { data: d, edit, person, params, go } = useWorkspace();
-  const rows = d.resources.filter((r) =>
-    [r.topic, r.title, r.tags, person(r.owner)]
-      .join(' ')
-      .toLowerCase()
-      .includes((params.q || '').toLowerCase()),
+  const topics = [...new Set(d.resources.map((r) => r.topic))].sort();
+  const icons = {
+    Onboarding: 'sprout',
+    'Local setup': 'hammer',
+    Database: 'grid',
+    API: 'code',
+    Standards: 'check',
+    Troubleshooting: 'info',
+    Workshops: 'users',
+    Handover: 'book',
+  };
+  const rows = d.resources.filter(
+    (r) =>
+      (!params.topic || params.topic === r.topic) &&
+      [r.topic, r.title, r.tags, person(r.owner)]
+        .join(' ')
+        .toLowerCase()
+        .includes((params.q || '').toLowerCase()),
   );
   return (
     <>
       <Heading action={d.lead && 'New resource'} open={() => edit({ kind: 'resource' })}>
         Knowledge base
       </Heading>
-      <Field
-        label="Search by topic, title, tag or owner"
-        type="search"
-        name="q"
-        controlled={params.q || ''}
-        onChange={(e) => go({ ...params, q: e.target.value }, true)}
-      />
-      <Section title="Resources">
-        {!rows.length && <p className="ws-empty">No resources found. Try another tag.</p>}
+      <div className="ws-library">
+        <Field
+          label="Search resources"
+          placeholder="Search titles, tags, categories or owners"
+          type="search"
+          name="q"
+          controlled={params.q || ''}
+          onChange={(e) => go({ ...params, q: e.target.value }, true)}
+        />
+        <Field
+          label="Category"
+          name="topic"
+          required={false}
+          options={[['', 'All categories'], ...topics]}
+          controlled={params.topic || ''}
+          onChange={(e) => go({ ...params, topic: e.target.value }, true)}
+        />
+        <button onClick={() => go({ view: 'knowledge' }, true)}>Reset</button>
+      </div>
+      <Section title={rows.length + ' resource' + (rows.length === 1 ? '' : 's')}>
+        {!rows.length && (
+          <p className="ws-empty">
+            No matching resources. Try a different search or reset the category.
+          </p>
+        )}
         {rows.map((r) => (
-          <div className="ws-entry" key={r.id}>
+          <div className="ws-entry ws-resource" key={r.id}>
+            <Icon name={icons[r.topic] || 'book'} />
             <span>
               <Out url={r.url}>{r.title}</Out>
               <small>
