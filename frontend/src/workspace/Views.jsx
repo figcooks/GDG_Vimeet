@@ -1,0 +1,432 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Activity, Deadlines, Field, Heading, Out, ProjectsList, Section, TaskRows } from './Shared';
+import {
+  address,
+  closed,
+  overdue,
+  queue,
+  review,
+  shortDate,
+  statuses,
+  taskSort,
+  timestamp,
+  useWorkspace,
+} from './model';
+
+export function Overview() {
+  const { data: d, edit } = useWorkspace();
+  const tasks = d.tasks;
+  const decisions = tasks
+    .filter((t) => queue(t, d))
+    .sort((a, b) => Number(review(b)) - Number(review(a)) || taskSort(a, b));
+  const counts = [
+    [
+      d.lead ? 'For review' : 'Awaiting response',
+      d.lead ? tasks.filter(review) : decisions,
+      { status: d.lead ? 'Review queue' : 'Needs response' },
+    ],
+    ...(d.lead
+      ? [['Declined', tasks.filter((t) => t.status === 'Declined'), { status: 'Declined' }]]
+      : []),
+    ['Overdue', tasks.filter((t) => overdue(t, d)), { deadline: 'Overdue' }],
+    ['In progress', tasks.filter((t) => t.status === 'In progress'), { status: 'In progress' }],
+    ['Completed', tasks.filter((t) => t.status === 'Completed'), { status: 'Completed' }],
+  ];
+  const projects = d.projects.filter((p) => !p.archived);
+  const finished = tasks
+    .filter((t) => t.status === 'Completed')
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return (
+    <>
+      <Heading
+        action={d.lead && (projects.length ? 'New task' : 'New project')}
+        open={() => edit({ kind: projects.length ? 'task' : 'project' })}
+      >
+        Overview
+      </Heading>
+      <div className="ws-counts">
+        {counts.map(([label, rows, filters]) => (
+          <Link key={label} to={address({ view: 'tasks', ...filters })}>
+            {label} <b>{rows.length}</b>
+          </Link>
+        ))}
+      </div>
+      <div className="ws-columns">
+        <div className="ws-stack">
+          <Section
+            title={d.lead ? 'Needs review' : 'Needs your response'}
+            link={<Link to="?view=tasks">All tasks</Link>}
+          >
+            <TaskRows
+              tasks={decisions}
+              empty={
+                d.lead
+                  ? 'No pending decisions. Check upcoming deadlines for the next handoff.'
+                  : 'No pending assignments or revisions. Check My tasks for ongoing work.'
+              }
+            />
+          </Section>
+          <Section title="Active projects" link={<Link to="?view=projects">View all</Link>}>
+            <ProjectsList rows={projects.slice(0, 4)} />
+          </Section>
+          <Section
+            title="Recently completed"
+            link={<Link to="?view=tasks&status=Completed">View all</Link>}
+          >
+            <TaskRows tasks={finished.slice(0, 3)} compact empty="Completed work will appear here." />
+          </Section>
+        </div>
+        <div className="ws-stack">
+          <Deadlines />
+          <Section title="Recent activity" link={<Link to="?view=activity">View all</Link>}>
+            <Activity events={d.events.slice(0, 4)} />
+          </Section>
+        </div>
+      </div>
+    </>
+  );
+}
+export function Tasks() {
+  const { data: d, params: p, go, edit, person, project } = useWorkspace();
+  const filter = (name) => ({
+    name,
+    required: false,
+    controlled: p[name] || '',
+    onChange: (e) => go({ ...p, [name]: e.target.value }, true),
+  });
+  const rows = d.tasks
+    .filter((t) => {
+      const search = [t.title, t.category, t.brief, person(t.owner), project(t.projectId)]
+        .join(' ')
+        .toLowerCase();
+      return (
+        search.includes((p.q || '').toLowerCase()) &&
+        (!p.owner || p.owner === t.owner) &&
+        (!p.projectId || p.projectId === t.projectId) &&
+        (!p.status ||
+          p.status === t.status ||
+          (p.status === 'Review queue' && review(t)) ||
+          (p.status === 'Needs response' && queue(t, d)) ||
+          (p.status === 'Revision requested' && t.revision)) &&
+        (!p.deadline ||
+          (p.deadline === 'Overdue' && overdue(t, d)) ||
+          (p.deadline === 'Upcoming' &&
+            !closed(t) &&
+            !['Draft', 'Declined'].includes(t.status) &&
+            t.due >= d.today) ||
+          (p.deadline === 'Next 7 days' && !closed(t) && t.due >= d.today && t.due <= d.weekEnd))
+      );
+    })
+    .sort((a, b) => {
+      if (p.sort === 'Title') return a.title.localeCompare(b.title);
+      if (p.sort === 'Recently updated') return b.updatedAt.localeCompare(a.updatedAt);
+      if (p.sort === 'Priority')
+        return (
+          ['Urgent', 'High', 'Normal', 'Low'].indexOf(a.priority) -
+          ['Urgent', 'High', 'Normal', 'Low'].indexOf(b.priority)
+        );
+      return taskSort(a, b);
+    });
+  const active = d.projects.some((item) => !item.archived);
+  return (
+    <>
+      <Heading
+        action={d.lead && (active ? 'New task' : 'New project')}
+        open={() => edit({ kind: active ? 'task' : 'project' })}
+      >
+        {d.lead ? 'Team tasks' : 'My tasks'}
+      </Heading>
+      <div className="ws-filters">
+        <Field
+          label="Search"
+          name="q"
+          type="search"
+          placeholder="Task or category"
+          required={false}
+          controlled={p.q || ''}
+          onChange={(e) => go({ ...p, q: e.target.value }, true)}
+        />
+        <Field
+          label="Status"
+          {...filter('status')}
+          options={[
+            ['', 'All statuses'],
+            ...statuses,
+            'Revision requested',
+            d.lead ? 'Review queue' : 'Needs response',
+          ]}
+        />
+        <Field
+          label="Deadline"
+          {...filter('deadline')}
+          options={[['', 'Any date'], 'Overdue', 'Next 7 days', 'Upcoming']}
+        />
+        <Field
+          label="Project"
+          {...filter('projectId')}
+          options={[['', 'All projects'], ...d.projects.map((item) => [item.id, item.title])]}
+        />
+        {d.lead && (
+          <Field
+            label="Owner"
+            {...filter('owner')}
+            options={[['', 'Everyone'], ...d.people.map((item) => [item.id, item.name])]}
+          />
+        )}
+        <Field
+          label="Sort by"
+          {...filter('sort')}
+          options={[['', 'Due date'], 'Priority', 'Title', 'Recently updated']}
+        />
+        <button onClick={() => go({ view: 'tasks' }, true)}>Reset</button>
+      </div>
+      <Section title={rows.length + ' task' + (rows.length === 1 ? '' : 's')}>
+        <TaskRows
+          tasks={rows}
+          empty={!d.tasks.length ? 'No assignments yet. New tasks will appear here.' : undefined}
+        />
+      </Section>
+    </>
+  );
+}
+export function Projects() {
+  const { data: d, params, edit, person } = useWorkspace();
+  const p = d.projects.find((row) => row.id === params.project);
+  if (params.project && !p)
+    return (
+      <p role="alert">
+        Project unavailable. <Link to="?view=projects">All projects</Link>
+      </p>
+    );
+  if (!p)
+    return (
+      <>
+        <Heading action={d.lead && 'New project'} open={() => edit({ kind: 'project' })}>
+          Projects
+        </Heading>
+        <Section title="Active">
+          <ProjectsList rows={d.projects.filter((row) => !row.archived)} />
+        </Section>
+        {d.projects.some((row) => row.archived) && (
+          <Section title="Archived">
+            <ProjectsList rows={d.projects.filter((row) => row.archived)} />
+          </Section>
+        )}
+      </>
+    );
+  const tasks = d.tasks.filter((t) => t.projectId === p.id);
+  return (
+    <>
+      <Link to="?view=projects">Back to projects</Link>
+      <Heading
+        action={d.lead && !p.archived && 'New task'}
+        open={() => edit({ kind: 'task', projectId: p.id })}
+      >
+        {p.title}
+      </Heading>
+      <Section title={p.archived ? 'Archived project' : 'Objective'}>
+        <div className="ws-body">
+          <p>{p.objective}</p>
+          <p>
+            Owner · {person(p.owner)} &nbsp; / &nbsp; {p.priority} priority &nbsp; / &nbsp; Due{' '}
+            {shortDate(p.due)}
+          </p>
+          <p>Contributors · {p.contributors.map(person).join(', ') || 'None'}</p>
+          <div className="ws-actions">
+            <Out url={p.repository}>GitHub repository</Out>
+            <Out url={p.documentation}>Documentation</Out>
+            {d.lead && !p.archived && (
+              <>
+                <button onClick={() => edit({ kind: 'project', row: p })}>Edit project</button>
+                <button onClick={() => edit({ kind: 'archive', row: p })}>Archive project</button>
+              </>
+            )}
+          </div>
+        </div>
+      </Section>
+      <Section title={d.lead ? 'Project tasks' : 'My project tasks'}>
+        <TaskRows tasks={tasks} empty="No tasks here yet." />
+      </Section>
+    </>
+  );
+}
+export function Requests() {
+  const { data, edit, person } = useWorkspace();
+  return (
+    <>
+      <Heading action="New request" open={() => edit({ kind: 'request' })}>
+        Requests
+      </Heading>
+      <Section title={data.lead ? 'Technical intake' : 'My requests'}>
+        {!data.requests.length && (
+          <p className="ws-empty">Create a request to report a bug or suggest work.</p>
+        )}
+        {data.requests.map((r) => (
+          <article key={r.id} className="ws-body">
+            <div className="ws-line">
+              <h3>{r.title}</h3>
+              <span>{r.converted ? 'Converted' : r.evaluation ? 'Evaluated' : 'New'}</span>
+            </div>
+            <small>
+              {r.type} · {person(r.author)} · {r.priority} priority
+            </small>
+            <p>{r.brief}</p>
+            {r.evaluation && <p>Evaluation · {r.evaluation}</p>}
+            <div className="ws-actions">
+              <Out url={r.issue}>Open GitHub issue</Out>
+              {r.taskId ? (
+                <Link to={address({ view: 'requests', task: r.taskId })}>Open task</Link>
+              ) : (
+                data.lead && (
+                  <>
+                    <button onClick={() => edit({ kind: 'evaluate', row: r })}>
+                      {r.evaluation ? 'Edit evaluation' : 'Evaluate'}
+                    </button>
+                    {r.evaluation && (
+                      <button className="ws-primary" onClick={() => edit({ kind: 'task', request: r })}>
+                        Convert to task
+                      </button>
+                    )}
+                  </>
+                )
+              )}
+            </div>
+          </article>
+        ))}
+      </Section>
+    </>
+  );
+}
+export function Knowledge() {
+  const { data: d, edit, person, params, go } = useWorkspace();
+  const rows = d.resources.filter((r) =>
+    [r.topic, r.title, r.tags, person(r.owner)]
+      .join(' ')
+      .toLowerCase()
+      .includes((params.q || '').toLowerCase()),
+  );
+  return (
+    <>
+      <Heading action={d.lead && 'New resource'} open={() => edit({ kind: 'resource' })}>
+        Knowledge base
+      </Heading>
+      <Field
+        label="Search by topic, title, tag or owner"
+        type="search"
+        name="q"
+        controlled={params.q || ''}
+        onChange={(e) => go({ ...params, q: e.target.value }, true)}
+      />
+      <Section title="Resources">
+        {!rows.length && <p className="ws-empty">No resources found. Try another tag.</p>}
+        {rows.map((r) => (
+          <div className="ws-entry" key={r.id}>
+            <span>
+              <Out url={r.url}>{r.title}</Out>
+              <small>
+                {r.topic} · {r.tags} · {person(r.owner)}
+              </small>
+            </span>
+            {d.lead && <button onClick={() => edit({ kind: 'resource', row: r })}>Edit</button>}
+          </div>
+        ))}
+      </Section>
+    </>
+  );
+}
+export function Team() {
+  const { data: d } = useWorkspace();
+  return (
+    <>
+      <Heading>Team</Heading>
+      <Section title="Technical directory">
+        {d.people.map((p) => {
+          const tasks = d.tasks.filter((t) => !closed(t) && t.owner === p.id);
+          return (
+            <div key={p.id} className="ws-entry">
+              <span>
+                <strong>
+                  {p.name} · {p.role}
+                </strong>
+                <small>
+                  {p.specialization} · {p.skills}
+                </small>
+                <Out url={p.github}>GitHub profile</Out>
+              </span>
+              {(d.lead || d.actor.id === p.id) && (
+                <span>
+                  {tasks.length
+                    ? tasks.map((t) => (
+                        <Link key={t.id} className="ws-link" to={address({ view: 'team', task: t.id })}>
+                          {t.title}
+                        </Link>
+                      ))
+                    : 'No current tasks'}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </Section>
+    </>
+  );
+}
+export function Updates() {
+  const { data: d, view, save, params, busy } = useWorkspace();
+  const [failure, setFailure] = useState('');
+  const unread = params.filter === 'unread';
+  const rows = d.notices.filter((n) => !unread || !n.read);
+  async function markRead(id) {
+    setFailure('');
+    try {
+      await save('/notice/' + id + '/read', {});
+    } catch {
+      setFailure('Could not mark the notification as read. Try again.');
+    }
+  }
+  return view === 'activity' ? (
+    <>
+      <Heading>Activity</Heading>
+      <Section title={'Task history · ' + d.zone}>
+        <Activity events={d.events} />
+      </Section>
+    </>
+  ) : (
+    <>
+      <Heading>Notifications</Heading>
+      {failure && (
+        <p className="ws-error" role="alert">
+          {failure}
+        </p>
+      )}
+      <Section
+        title={(unread ? 'Unread' : 'Updates') + ' · ' + d.zone}
+        link={
+          <Link to={unread ? '?view=inbox' : '?view=inbox&filter=unread'}>
+            {unread ? 'View all' : 'Unread only'}
+          </Link>
+        }
+      >
+        {!rows.length && (
+          <p className="ws-empty">{unread ? 'You’re all caught up.' : 'You have no notifications.'}</p>
+        )}
+        {rows.map((n) => (
+          <div key={n.id} className="ws-entry">
+            <span>
+              <Link to={address({ ...params, task: n.taskId })}>
+                {n.event} · {d.tasks.find((t) => t.id === n.taskId)?.title}
+              </Link>
+              <small>{timestamp(n.at, d.zone)}</small>
+            </span>
+            {!n.read && (
+              <button disabled={busy} onClick={() => markRead(n.id)}>
+                Mark read
+              </button>
+            )}
+          </div>
+        ))}
+      </Section>
+    </>
+  );
+}

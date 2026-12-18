@@ -40,7 +40,16 @@ const page = (lazyComponent) => {
   )
 }
 
+const TechnicalWorkspace = import.meta.env.MODE === 'technical'
+  ? lazy(() => import('./workspace/Workspace.jsx'))
+  : null
 const router = createBrowserRouter([
+  ...(TechnicalWorkspace ? [{
+    path: '/workspace/technical',
+    element: <Suspense fallback={null}>
+      <TechnicalWorkspace />
+    </Suspense>,
+  }] : []),
   {
     element: <RootLayout />,
     children: [
